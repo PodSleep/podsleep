@@ -22,6 +22,32 @@ const MEASURES: Record<Measure, { label: string; unit: string; color: string }> 
 type Night = {
   entered_bed_at: string; left_bed_at: string; sleep_period_seconds: number;
   times_exited_bed: number; not_present_intervals: [string, string][]; estimated?: boolean;
+  /** Last night before it has been analysed: readings so far, replaced once the night is saved. */
+  pending?: boolean;
+};
+
+// A night belongs to the evening it began: anything before noon counts as the night before.
+const nightStart = (ms: number) => {
+  const d = new Date(ms);
+  if (d.getHours() < 12) d.setDate(d.getDate() - 1);
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+/** Yesterday's date: the night that began yesterday evening is "last night" all day today (and in the small hours). */
+const lastNightStart = (now = Date.now()) => {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+/** "Last night", "Night before", "Mon night", or "Mon 24 Nov" for older nights. */
+const nightLabel = (ms: number, now = Date.now()) => {
+  const days = Math.round((lastNightStart(now).getTime() - nightStart(ms).getTime()) / DAY);
+  if (days <= 0) return 'Last night';
+  if (days === 1) return 'Night before';
+  const d = nightStart(ms);
+  if (days < 6) return `${d.toLocaleDateString([], { weekday: 'short' })} night`;
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
 };
 
 // Without detected sleep, a night is the span of readings between 7 pm and noon. Readings on
@@ -101,16 +127,36 @@ const LiveNow = ({ side }: { side: 'left' | 'right' }) => {
   );
 };
 
-const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: number; setMax: (n: number) => void }) => {
+const NightView = ({ side, offset, setMax, setLabel }: {
+  side: 'left' | 'right'; offset: number; setMax: (n: number) => void; setLabel: (s: string) => void;
+}) => {
   const [measure, setMeasureRaw] = useState<Measure>('hr');
   // The reading you've tapped on the chart (an index into the smoothed curve), or null for the average.
   const [picked, setPicked] = useState<number | null>(null);
   const setMeasure = (k: Measure) => { setMeasureRaw(k); setPicked(null); };
   const [rangeEnd] = useState(() => Date.now());
   const records = useNights(side, rangeEnd - 45 * DAY, rangeEnd);
-  const nights = records.slice().sort((a, b) => Date.parse(b.entered_bed_at) - Date.parse(a.entered_bed_at));
+  const saved = records.slice().sort((a, b) => Date.parse(b.entered_bed_at) - Date.parse(a.entered_bed_at));
+  // Until last night is saved (Free Sleep at bed-off, or PodSleep's night check after 1 pm),
+  // show its readings so far instead of letting the night before pass as "last night".
+  const lastStart = lastNightStart(rangeEnd).getTime();
+  const haveLast = saved.some((n) => nightStart(Date.parse(n.entered_bed_at)).getTime() >= lastStart);
+  const from = lastStart + 19 * 3600 * 1000; // 7 pm
+  const to = Math.min(rangeEnd, lastStart + DAY + 12 * 3600 * 1000); // noon today
+  const { data: soFar } = useVitalsRecords({ side, startTime: iso(from), endTime: iso(to) }, !haveLast);
+  const pendingNight: Night | null = (() => {
+    if (haveLast) return null;
+    const times = (soFar || []).map((v) => toMs(v.timestamp)).filter((t) => t >= from && t <= to).sort((a, b) => a - b);
+    if (times.length < 10) return null;
+    return {
+      entered_bed_at: iso(times[0]), left_bed_at: iso(times[times.length - 1]), sleep_period_seconds: 0,
+      times_exited_bed: 0, not_present_intervals: [], estimated: true, pending: true,
+    };
+  })();
+  const nights = pendingNight ? [pendingNight, ...saved] : saved;
   setMax(Math.max(0, nights.length - 1));
   const rec = nights[offset];
+  setLabel(rec ? nightLabel(Date.parse(rec.entered_bed_at), rangeEnd) : 'Last night');
   const start = rec ? Date.parse(rec.entered_bed_at) : 0;
   const end = rec ? Date.parse(rec.left_bed_at) : 0;
   const { data: vitals } = useVitalsRecords({ side, startTime: iso(start), endTime: iso(end) }, !!rec && measure !== 'mv');
@@ -152,7 +198,7 @@ const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: n
       <section className="card" aria-label="Night summary">
         <div className="between" style={ { alignItems: 'flex-end' } }>
           <div>
-            <h2 className="label">{ rec.estimated ? 'Overnight readings' : 'In bed' }</h2>
+            <h2 className="label">{ rec.pending ? 'Readings so far' : rec.estimated ? 'Overnight readings' : 'In bed' }</h2>
             <div className="num" style={ { fontSize: rec.estimated ? 30 : 44, letterSpacing: -1, marginTop: 2 } }>{ rec.estimated ? `${fmtClock(rec.entered_bed_at)} – ${fmtClock(rec.left_bed_at)}` : fmtDuration(rec.sleep_period_seconds) }</div>
           </div>
           <div className="small muted" style={ { textAlign: 'right', lineHeight: 1.6 } }>
@@ -162,7 +208,9 @@ const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: n
         </div>
         { rec.estimated && (
           <div className="small muted" style={ { fontSize: 13, lineHeight: 1.45 } }>
-            The Pod hasn't detected a sleep period for this night, so time in bed isn't shown. The readings below are everything it recorded overnight.
+            { rec.pending
+              ? 'Last night hasn\'t been analysed yet. Time in bed appears once it has (after 1 pm at the latest); until then these are the readings so far.'
+              : 'The Pod hasn\'t detected a sleep period for this night, so time in bed isn\'t shown. The readings below are everything it recorded overnight.' }
           </div>
         ) }
         { !rec.estimated && <div role="img" aria-label={ `In bed from ${fmtClock(rec.entered_bed_at)} to ${fmtClock(rec.left_bed_at)}` }
@@ -288,7 +336,8 @@ export default function Sleep() {
   const [period, setPeriod] = useState<'night' | 'week' | 'month'>('night');
   const [offset, setOffset] = useState(0);
   const [maxNight, setMaxNight] = useState(0);
-  const title = period === 'night' ? (offset === 0 ? 'Last night' : offset === 1 ? 'Night before' : `${offset + 1} nights ago`)
+  const [nightTitle, setNightTitle] = useState('Last night');
+  const title = period === 'night' ? nightTitle
     : period === 'week' ? (offset === 0 ? 'Last 7 nights' : `${offset * 7 + 7}–${offset * 7} nights ago`)
       : (offset === 0 ? 'Last 30 nights' : 'The 30 before');
   const canOlder = period === 'night' ? offset < maxNight : offset < 6;
@@ -315,7 +364,8 @@ export default function Sleep() {
                 style={ { border: `1px solid ${offset === 0 ? '#27262b' : '#34323a'}`, color: offset === 0 ? '#52525b' : 'var(--text)' } }><Icon name="chevR" size={ 18 }/></button>
       </div>
       { period === 'night'
-        ? <NightView side={ side } offset={ offset } setMax={ (n) => { if (n !== maxNight) setTimeout(() => setMaxNight(n)); } }/>
+        ? <NightView side={ side } offset={ offset } setMax={ (n) => { if (n !== maxNight) setTimeout(() => setMaxNight(n)); } }
+                     setLabel={ (t) => { if (t !== nightTitle) setTimeout(() => setNightTitle(t)); } }/>
         : <PeriodView side={ side } days={ period === 'week' ? 7 : 30 } offset={ offset }/> }
     </div>
   );

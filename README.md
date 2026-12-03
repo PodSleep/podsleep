@@ -43,7 +43,7 @@ A new set of screens for [Free Sleep](https://github.com/throwaway31265/free-sle
    ```
    powershell -ExecutionPolicy Bypass -File .\install-from-windows.ps1
    ```
-3. Enter your Pod's IP address when asked. It takes under a minute and ends with *"PodSleep installed. Cold Shot / Heat Boost: working. Night analysis: working. Backup alarm and Nap: working."*
+3. Enter your Pod's IP address when asked. You're only asked the first time; after that it uses the saved address and tells you which Pod it's installing to (to use a different Pod, run `POD=<address> bash install-from-computer.sh`, or `-Pod <address>` on Windows). It takes under a minute and ends with *"PodSleep installed. Cold Shot / Heat Boost: working. Night analysis: working. Backup alarm and Nap: working."*
 4. Open `http://<pod-ip>:3000` on your phone. To keep it on your home screen: iPhone, Share › Add to Home Screen; Android (Chrome), menu › Add to Home screen.
 
 **After every Free Sleep update, run the install again.** Free Sleep updates replace PodSleep's files.

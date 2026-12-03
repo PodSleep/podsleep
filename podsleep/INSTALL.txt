@@ -13,12 +13,13 @@ Before you start
 Mac or Linux
 1. Open Terminal in this folder.
 2. Run:  bash install-from-computer.sh
-3. Enter your Pod's IP address when asked. It takes under a minute.
+3. Enter your Pod's IP address when asked (only the first time; after that it
+   remembers it). It takes under a minute.
 
 Windows 10 or 11
 1. Open PowerShell in this folder.
 2. Run:  powershell -ExecutionPolicy Bypass -File .\install-from-windows.ps1
-3. Enter your Pod's IP address when asked.
+3. Enter your Pod's IP address when asked (only the first time).
 
 Then open http://<pod-ip>:3000 on your phone. To add it to your home screen:
 iPhone: Share > Add to Home Screen. Android (Chrome): menu > Add to Home screen.
