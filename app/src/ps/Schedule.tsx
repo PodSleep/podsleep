@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import type { DailySchedule } from '@api/schedulesSchema.ts';
-import { useSave, useSchedules, useUnit } from './data';
+import { useBackupAlarm, useSave, useSchedules, useSettings, useUnit } from './data';
 import { useApp } from './store';
 import {
-  buildNight, clamp, DAYS, DEFAULT_DRAFT, DEFAULT_FEEL, dailyToDraft, draftToDaily, fmtTemp, fmtTime, local, nightState,
-  savedPhases, suggested, todayKey, toMin, type AlarmFeel, type DayOfWeek, type Draft, type Side, type Unit, MIN_F, MAX_F, EXTRA_NAME, MAX_EXTRA, after, scaleGradient, tempColor, tempSoft, tempTint } from './lib';
-import { Icon, Loading, SideSwitch, Switch, Tile, TILES } from './ui';
+  buildNight, clamp, DAYS, DEFAULT_DRAFT, DEFAULT_FEEL, dailyToDraft, draftToDaily, fmtTemp, fmtTime, local, MOVABLE, nightKey, nightState,
+  savedPhases, shiftTo, suggested, toMin, type AlarmFeel, type DayOfWeek, type Draft, type Side, type Unit, MIN_F, MAX_F, EXTRA_NAME, MAX_EXTRA, after, scaleGradient, tempColor, tempSoft, tempTint } from './lib';
+import { flash, Icon, Loading, SideSwitch, Switch, Tile, TILES } from './ui';
 
 const SLIDER_LO = MIN_F; // the Pod's coolest, 13 °C
 const SLIDER_HI = MAX_F; // the Pod's warmest, 43.5 °C
@@ -18,7 +18,7 @@ const WEEKNIGHTS: DayOfWeek[] = ['sunday', 'monday', 'tuesday', 'wednesday', 'th
 
 const timeOptions = (from: number, to: number, current: number) => {
   const list: number[] = [];
-  for (let m = from; m <= to; m += 30) list.push(m % 1440);
+  for (let m = from; m <= to; m += 15) list.push(m % 1440);
   if (!list.includes(current)) list.push(current);
   return list.sort((a, b) => ((a - from + 1440) % 1440) - ((b - from + 1440) % 1440));
 };
@@ -33,8 +33,8 @@ const DayStrip = ({ day, setDay, states }: { day: DayOfWeek; setDay: (d: DayOfWe
         <button key={ d.key } type="button" role="tab" aria-selected={ sel } onClick={ () => setDay(d.key) }
                 aria-label={ `${d.full}, ${s === 'on' ? 'schedule on' : s === 'off' ? 'schedule off' : 'not set'}` }
                 style={ { minHeight: 58, borderRadius: 16, border: 0, padding: '6px 0', background: sel ? '#2d2b32' : 'transparent', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6 } }>
-          <span style={ { fontSize: 13, fontWeight: 600, color: s === 'on' ? '#6fd0ef' : s === 'off' ? '#85818b' : '#6f7789' } }>{ d.short }</span>
-          <span style={ { width: 6, height: 6, borderRadius: 99, boxSizing: 'border-box', background: s === 'on' ? 'var(--cool)' : 'transparent', border: s === 'off' ? '1.5px solid #85818b' : 0 } }/>
+          <span style={ { fontSize: 13, fontWeight: 600, color: s === 'on' ? 'var(--accent)' : s === 'off' ? '#85818b' : '#6f7789' } }>{ d.short }</span>
+          <span style={ { width: 6, height: 6, borderRadius: 99, boxSizing: 'border-box', background: s === 'on' ? 'var(--accent)' : 'transparent', border: s === 'off' ? '1.5px solid #85818b' : 0 } }/>
         </button>
       );
     }) }
@@ -42,10 +42,26 @@ const DayStrip = ({ day, setDay, states }: { day: DayOfWeek; setDay: (d: DayOfWe
 );
 
 const Stepper = ({ value, onDown, onUp, label, color }: { value: string; onDown: () => void; onUp: () => void; label: string; color: string }) => (
-  <div className="row" style={ { gap: 2, padding: 3, borderRadius: 999, background: 'var(--card-2)', border: '1px solid #34323a', flex: 'none' } }>
-    <button type="button" aria-label={ `${label} cooler` } onClick={ onDown } style={ { width: 44, height: 36, borderRadius: 999, border: '1.5px solid #3a6f90', background: 'rgba(40,90,120,.15)', color: '#6fd0ef', fontSize: 18, padding: 0 } }>−</button>
-    <span className="num" style={ { minWidth: 54, textAlign: 'center', fontSize: 16, fontWeight: 600, color } }>{ value }</span>
-    <button type="button" aria-label={ `${label} warmer` } onClick={ onUp } style={ { width: 44, height: 36, borderRadius: 999, border: '1.5px solid #a85a50', background: 'rgba(150,60,50,.15)', color: '#ff9f90', fontSize: 18, padding: 0 } }>+</button>
+  <div className="row" style={ { gap: 1, padding: 2, borderRadius: 999, background: 'var(--card-2)', border: '1px solid #34323a', flex: 'none' } }>
+    <button type="button" aria-label={ `${label} cooler` } className="step cool" onClick={ (e) => { flash(e.currentTarget); onDown(); } }
+            style={ { width: 34, height: 34, borderRadius: 999, fontSize: 18 } }>−</button>
+    <span className="num" style={ { minWidth: 57, textAlign: 'center', fontSize: 16, fontWeight: 600, color } }>{ value }</span>
+    <button type="button" aria-label={ `${label} warmer` } className="step warm" onClick={ (e) => { flash(e.currentTarget); onUp(); } }
+            style={ { width: 34, height: 34, borderRadius: 999, fontSize: 18 } }>+</button>
+  </div>
+);
+
+/** A time you move in 15-minute steps, the same size as the temperature stepper beside it. */
+const TimePill = ({ value, onDown, onUp, label, canDown = true, canUp = true }: {
+  value: string; onDown: () => void; onUp: () => void; label: string; canDown?: boolean; canUp?: boolean;
+}) => (
+  <div role="group" aria-label={ label } style={ { display: 'inline-flex', alignItems: 'center', gap: 1, padding: 2, borderRadius: 999, background: 'var(--card-2)',
+    border: '1px solid #34323a', whiteSpace: 'nowrap', flex: 'none' } }>
+    <button type="button" aria-label={ `${label} 15 min earlier` } className="step" disabled={ !canDown } onClick={ onDown }
+            style={ { width: 34, height: 34, borderRadius: 999, fontSize: 18, color: 'var(--text)', opacity: canDown ? 1 : .35 } }>−</button>
+    <span className="num" aria-live="polite" style={ { minWidth: 57, textAlign: 'center', fontSize: 13, fontWeight: 600, color: 'var(--text)' } }>{ value }</span>
+    <button type="button" aria-label={ `${label} 15 min later` } className="step" disabled={ !canUp } onClick={ onUp }
+            style={ { width: 34, height: 34, borderRadius: 999, fontSize: 18, color: 'var(--text)', opacity: canUp ? 1 : .35 } }>+</button>
   </div>
 );
 
@@ -56,7 +72,7 @@ const Editor = ({ title, initial, unit, onSave, onClose, onClear }: {
   const set = (p: Partial<Draft>) => setD((old) => ({ ...old, ...p }));
   const plan = buildNight(d);
   const auto = suggested(d);
-  const tweaked = d.deltas.some((x) => x !== 0);
+  const tweaked = d.deltas.some((x) => x !== 0) || plan.moved;
 
   const W = 100; // percentages
   const centre = (f: number) => (clamp((f - SLIDER_LO) / (SLIDER_HI - SLIDER_LO), 0, 1));
@@ -70,11 +86,24 @@ const Editor = ({ title, initial, unit, onSave, onClose, onClear }: {
       deltas[i] = clamp(p.f + dir, d.min, d.max) - auto[i];
       set({ deltas });
     };
+    // Deep sleep and Later in the night can be moved; the others follow bed time and the alarm.
+    const movable = MOVABLE.includes(i);
+    const off = plan.offsets[i];
+    const [lo, hi] = plan.ranges[i] ?? [off, off];
     return (
-      <div key={ i } className="row" style={ { minHeight: 64 } }>
-        <div className="grow">
+      <div key={ i } className="row" style={ { minHeight: 64, gap: 8, flexWrap: 'wrap', rowGap: 6, justifyContent: 'flex-end',
+        alignItems: movable ? 'flex-end' : 'center', paddingTop: movable ? 8 : 0, paddingBottom: movable ? 4 : 0 } }>
+        <div className="grow" style={ { minWidth: 'min-content', flexBasis: 0 } }>
           <div style={ { fontSize: 15, fontWeight: 500 } }>{ p.name }</div>
-          <div className="small" style={ { color: 'var(--faint)', marginTop: 2 } }>{ i === 0 && d.precool ? 'Pod on ' : 'From ' }{ fmtTime(p.t) }</div>
+          { movable ? (
+            <div className="small" style={ { color: 'var(--faint)', marginTop: 4 } }>
+              <TimePill label={ `${p.name} time` } value={ fmtTime((d.on + off) % 1440) } canDown={ off > lo } canUp={ off < hi }
+                        onDown={ () => set({ shifts: shiftTo(d, i, Math.max(lo, Math.ceil(off / 15) * 15 - 15)) }) }
+                        onUp={ () => set({ shifts: shiftTo(d, i, Math.min(hi, Math.floor(off / 15) * 15 + 15)) }) }/>
+            </div>
+          ) : (
+            <div className="small" style={ { color: 'var(--faint)', marginTop: 2 } }>{ i === 0 && d.precool ? 'Pod on ' : 'From ' }{ fmtTime(p.t) }</div>
+          ) }
         </div>
         <Stepper value={ fmtTemp(p.f, unit) } color={ warmOrCool(p.f, plan.mid) } label={ p.name } onDown={ () => bump(-1) } onUp={ () => bump(1) }/>
       </div>
@@ -102,13 +131,19 @@ const Editor = ({ title, initial, unit, onSave, onClose, onClear }: {
   };
   const extraRow = (p: { i: number; t: number; f: number }) => {
     const k = p.i - 100;
+    // Minutes after bed time, from 15 to the last 15-minute step before bed off.
+    const since = after(d.on, p.t);
+    const last = nightTimes.length ? after(d.on, nightTimes[nightTimes.length - 1]) : 15;
+    const moveTo = (m: number) => setExtra(k, { t: (d.on + m) % 1440 });
     return (
-      <div key={ p.i } className="row" style={ { minHeight: 64, gap: 8 } }>
-        <div className="grow" style={ { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } }>
-          <select className="pick" aria-label={ `${EXTRA_NAME} ${k + 1} time` } value={ p.t } onChange={ (e) => setExtra(k, { t: Number(e.target.value) }) }
-                  style={ { minHeight: 40, padding: '0 10px', fontSize: 15 } }>
-            { (nightTimes.includes(p.t) ? nightTimes : [p.t, ...nightTimes]).map((m) => <option key={ m } value={ m }>{ fmtTime(m) }</option>) }
-          </select>
+      <div key={ p.i } className="row" style={ { minHeight: 64, gap: 8, flexWrap: 'wrap', rowGap: 6, justifyContent: 'flex-end', alignItems: 'flex-start', paddingTop: 8 } }>
+        <div className="grow" style={ { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 'min-content', flexBasis: 0 } }>
+          <div>
+            <TimePill label={ `${EXTRA_NAME} ${k + 1} time` } value={ fmtTime(p.t) }
+                      canDown={ nightTimes.length > 0 && since > 15 } canUp={ nightTimes.length > 0 && since < last }
+                      onDown={ () => moveTo(Math.min(last, Math.max(15, Math.ceil(since / 15) * 15 - 15))) }
+                      onUp={ () => moveTo(Math.min(last, Math.floor(since / 15) * 15 + 15)) }/>
+          </div>
           <button type="button" onClick={ () => set({ extra: (d.extra || []).filter((_, j) => j !== k) }) }
                   style={ { alignSelf: 'flex-start', minHeight: 28, padding: 0, border: 0, background: 'transparent', color: 'var(--faint)', fontSize: 12 } }>Remove</button>
         </div>
@@ -149,12 +184,12 @@ const Editor = ({ title, initial, unit, onSave, onClose, onClear }: {
       <div style={ { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 } }>
         <label className="small muted" style={ { display: 'flex', flexDirection: 'column', gap: 6 } }>In bed by
           <select className="pick" value={ d.on } onChange={ (e) => set({ on: Number(e.target.value) }) }>
-            { timeOptions(20 * 60, 23 * 60 + 30, d.on).map((m) => <option key={ m } value={ m }>{ fmtTime(m) }</option>) }
+            { timeOptions(20 * 60, 23 * 60 + 45, d.on).map((m) => <option key={ m } value={ m }>{ fmtTime(m) }</option>) }
           </select>
         </label>
         <label className="small muted" style={ { display: 'flex', flexDirection: 'column', gap: 6 } }>Wake up
           <select className="pick" value={ d.wake } onChange={ (e) => set({ wake: Number(e.target.value) }) }>
-            { timeOptions(5 * 60, 9 * 60 + 30, d.wake).map((m) => <option key={ m } value={ m }>{ fmtTime(m) }</option>) }
+            { timeOptions(5 * 60, 9 * 60 + 45, d.wake).map((m) => <option key={ m } value={ m }>{ fmtTime(m) }</option>) }
           </select>
         </label>
       </div>
@@ -189,8 +224,8 @@ const Editor = ({ title, initial, unit, onSave, onClose, onClear }: {
       <div>
         <div className="between" style={ { marginBottom: 4 } }>
           <h3 className="label">Through the night</h3>
-          <button type="button" onClick={ () => set({ deltas: [0, 0, 0, 0, 0] }) } disabled={ !tweaked }
-                  style={ { minHeight: 32, border: 0, background: 'transparent', color: tweaked ? '#6fd0ef' : '#6f7789', fontSize: 12, fontWeight: 500 } }>
+          <button type="button" onClick={ () => set({ deltas: [0, 0, 0, 0, 0], shifts: [] }) } disabled={ !tweaked }
+                  style={ { minHeight: 32, border: 0, background: 'transparent', color: tweaked ? 'var(--accent)' : '#6f7789', fontSize: 12, fontWeight: 500 } }>
             { tweaked ? 'Reset to suggested' : 'Suggested' }
           </button>
         </div>
@@ -217,7 +252,11 @@ export default function Schedule() {
   const save = useSave();
   const side = useApp((s) => s.side);
   const say = useApp((s) => s.say);
-  const [day, setDayRaw] = useState<DayOfWeek>(todayKey());
+  const { data: backup } = useBackupAlarm();
+  const { data: settings } = useSettings();
+  const backupMins = backup?.[side]?.minutesAfter ?? 0;
+  // Until you pick a day, Schedule shows the night in progress (last night until its bed-off time).
+  const [picked, setPicked] = useState<DayOfWeek | null>(null);
   const [editing, setEditing] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [targets, setTargets] = useState<DayOfWeek[]>([]);
@@ -225,13 +264,15 @@ export default function Schedule() {
   const states = useMemo(() => Object.fromEntries(DAYS.map((d) => [d.key, nightState(schedules?.[side]?.[d.key])])), [schedules, side]);
   if (!schedules) return <div className="page"><Loading/></div>;
 
+  const day = picked ?? nightKey(schedules[side]);
+  const away = !!settings?.[side].awayMode;
   const info = DAYS.find((d) => d.key === day)!;
   const daily = schedules[side][day];
   const state = states[day];
   const meta = local.get<Draft | undefined>(metaKey(side, day), undefined);
   const feel: AlarmFeel = daily?.alarm ? { vibrationPattern: daily.alarm.vibrationPattern, vibrationIntensity: daily.alarm.vibrationIntensity, duration: daily.alarm.duration } : DEFAULT_FEEL;
 
-  const setDay = (k: DayOfWeek) => { setDayRaw(k); setEditing(false); setCopyOpen(false); setTargets([]); };
+  const setDay = (k: DayOfWeek) => { setPicked(k); setEditing(false); setCopyOpen(false); setTargets([]); };
   const write = (k: DayOfWeek, s: Partial<DailySchedule>) => save.schedules({ [side]: { [k]: s } });
 
   const phases = state === 'empty' ? [] : savedPhases(daily);
@@ -301,6 +342,8 @@ export default function Schedule() {
         <SideSwitch/>
       </header>
 
+      { /* While this side is away its schedule doesn't run, so the week is dimmed. */ }
+      <div style={ { display: 'flex', flexDirection: 'column', gap: 14, opacity: away ? .45 : 1, transition: 'opacity .3s' } }>
       <DayStrip day={ day } setDay={ setDay } states={ states }/>
 
       { editing ? (
@@ -348,7 +391,9 @@ export default function Schedule() {
                 <div className="grow">
                   <span className="num" style={ { fontSize: 24 } }>{ fmtTime(toMin(daily.alarm.time)).split(' ')[0] }</span>
                   <span className="small muted"> { fmtTime(toMin(daily.alarm.time)).split(' ')[1] }</span>
-                  <div className="small" style={ { color: 'var(--faint)', marginTop: 2, fontSize: 12 } }>Wake-up alarm</div>
+                  <div className="small" style={ { color: 'var(--faint)', marginTop: 2, fontSize: 12 } }>
+                    Wake-up alarm{ backupMins > 0 && daily.alarm.enabled ? ` · backup ${fmtTime((toMin(daily.alarm.time) + backupMins) % 1440)}` : '' }
+                  </div>
                 </div>
                 <Switch on={ daily.alarm.enabled } label="Wake-up alarm on"
                         onChange={ (v) => void write(day, { alarm: { ...daily.alarm, enabled: v } }) }/>
@@ -373,7 +418,7 @@ export default function Schedule() {
                         <button key={ d.key } type="button" disabled={ self } aria-pressed={ sel } aria-label={ d.full }
                                 onClick={ () => setTargets(sel ? targets.filter((x) => x !== d.key) : [...targets, d.key]) }
                                 style={ { minHeight: 40, borderRadius: 12, fontSize: 13, fontWeight: 600, padding: 0,
-                                  border: self ? '1px dashed #34323a' : 0, background: self ? 'transparent' : sel ? 'var(--cool)' : 'var(--raised)', color: self ? '#52525b' : sel ? 'var(--bg)' : 'var(--text-2)' } }>{ d.chip }</button>
+                                  border: self ? '1px dashed #34323a' : 0, background: self ? 'transparent' : sel ? 'var(--accent)' : 'var(--raised)', color: self ? '#52525b' : sel ? 'var(--bg)' : 'var(--text-2)' } }>{ d.chip }</button>
                       );
                     }) }
                   </div>
@@ -393,6 +438,22 @@ export default function Schedule() {
               ) }
             </>
           ) }
+        </section>
+      ) }
+      </div>
+
+      { /* Away sits at the bottom: it's rarely used. */ }
+      { settings && (
+        <section className="list" aria-label="Away" style={ { padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12, borderColor: away ? 'rgba(183,166,255,.35)' : undefined } }>
+          <Tile icon="bag" bg={ TILES.violet[0] } fg={ TILES.violet[1] }/>
+          <span className="grow" style={ { borderTop: 0 } }>
+            <span style={ { display: 'block', fontSize: 15 } }>Away</span>
+            <span style={ { display: 'block', fontSize: 12, color: away ? '#cfc4ff' : 'var(--faint)', marginTop: 2 } }>
+              { away ? `Schedule paused. The ${side === 'left' ? 'right' : 'left'} side runs the whole bed.` : 'Pause this side while someone’s away' }
+            </span>
+          </span>
+          <Switch on={ away } label={ `${side === 'left' ? 'Left' : 'Right'} side away` }
+                  onChange={ (v) => void save.settings({ [side]: { awayMode: v } }) }/>
         </section>
       ) }
     </div>

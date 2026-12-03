@@ -73,6 +73,70 @@ export const useSave = () => {
   return { device, settings, schedules };
 };
 
+/** Settings › Alarm › Backup alarm, per side. Null if the Pod doesn't have PodSleep's add-on. */
+export type BackupAlarm = Record<Side, { minutesAfter: number }>;
+
+export const useBackupAlarm = () => useQuery<BackupAlarm | null>({
+  queryKey: ['psBackupAlarm'],
+  queryFn: async () => {
+    try {
+      return (await axios.get<BackupAlarm>('/podsleep/backup-alarm')).data;
+    } catch {
+      return null;
+    }
+  },
+});
+
+/** Nap lengths offered on Home, in minutes. */
+export const NAP_LENGTHS = [15, 20, 30, 45, 60, 90];
+
+/** A nap running on the Pod: the side comes on now and the alarm goes off at `until`. */
+export type Nap = { until: number; wasOn: boolean };
+/** Null if the Pod doesn't have PodSleep's add-on. */
+export type Naps = Record<Side, Nap | null>;
+
+export const useNaps = () => useQuery<Naps | null>({
+  queryKey: ['psNaps'],
+  queryFn: async () => {
+    try {
+      return (await axios.get<Naps>('/podsleep/nap')).data;
+    } catch {
+      return null;
+    }
+  },
+  refetchInterval: 15_000,
+  refetchOnWindowFocus: true,
+  retry: false,
+});
+
+export const useNapActions = () => {
+  const qc = useQueryClient();
+  const say = useApp((s) => s.say);
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['psNaps'] });
+    window.setTimeout(() => qc.invalidateQueries({ queryKey: ['useDeviceStatus'] }), 1000);
+  };
+  const start = async (side: Side, minutes: number) => {
+    try {
+      const { data } = await axios.post<Naps>('/podsleep/nap', { side, minutes });
+      qc.setQueryData(['psNaps'], data);
+    } catch {
+      say('Couldn’t reach the Pod. Try again.');
+    }
+    refresh();
+  };
+  const stop = async (side: Side) => {
+    qc.setQueryData<Naps | null>(['psNaps'], (old) => old && { ...old, [side]: null });
+    try {
+      await axios.delete('/podsleep/nap', { params: { side } });
+    } catch {
+      say('Couldn’t reach the Pod. Try again.');
+    }
+    refresh();
+  };
+  return { start, stop };
+};
+
 /** Cold Shot / Heat Boost. The Pod runs the timer and puts the bed back afterwards. */
 export type Boost = {
   kind: 'cold' | 'heat';

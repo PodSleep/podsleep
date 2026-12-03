@@ -5,7 +5,9 @@ import { BrowserRouter, MemoryRouter, Navigate, Outlet, Route, Routes, useLocati
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Home from './ps/Home';
 import { useBoostNotice } from './ps/data';
-import { BottomNav, Loading, Toast } from './ps/ui';
+import { BottomNav, ConnectionBar, Loading, Toast } from './ps/ui';
+import { useAutoTimeZone } from './ps/zones';
+import { backdropById, CARPET } from './ps/backdrops';
 import { useApp } from './ps/store';
 import { useSchedules } from './ps/data';
 import { toMin, todayKey, after } from './ps/lib';
@@ -48,8 +50,21 @@ const useDemoCounter = () => {
   }, [pathname]);
 };
 
+/** Behind every page but Home: the carpet carried down the page, or the backdrop chosen in Settings. */
+const Backdrop = () => {
+  const { pathname } = useLocation();
+  const backdrop = backdropById(useApp((s) => s.backdrop));
+  if (pathname === '/') return null;
+  if (backdrop.image) {
+    return <div aria-hidden="true" style={ { position: 'fixed', top: 0, bottom: 0, left: '50%', width: 'min(100%, 480px)', transform: 'translateX(-50%)', zIndex: -1, pointerEvents: 'none',
+      background: `linear-gradient(rgba(17,16,20,.25), rgba(17,16,20,.5)), url(${backdrop.image}) center / cover` } }/>;
+  }
+  return <div aria-hidden="true" style={ { position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none', background: `url(${CARPET}) center top / 100% auto repeat-y` } }/>;
+};
+
 const Layout = () => {
   useBoostNotice();
+  useAutoTimeZone();
   useDemoCounter();
   const night = useNightMode();
   return (
@@ -59,6 +74,8 @@ const Layout = () => {
           Demo with sample data, not connected to a Pod · <a href="https://github.com/PodSleep/podsleep">Get PodSleep</a>
         </div>
       ) }
+      <Backdrop/>
+      <ConnectionBar/>
       <Suspense fallback={ <div className="page"><Loading/></div> }>
         <Outlet/>
       </Suspense>

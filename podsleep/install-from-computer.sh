@@ -20,6 +20,6 @@ if [ "$1" = "uninstall" ]; then
   scp -P 8822 uninstall.sh "root@$POD:/tmp/podsleep/" && $SSH 'bash /tmp/podsleep/uninstall.sh'
 else
   echo "Copying PodSleep (about 1 MB)..."
-  scp -q -P 8822 -r public server install.sh uninstall.sh VERSION "root@$POD:/tmp/podsleep/" && $SSH 'bash /tmp/podsleep/install.sh'
+  scp -q -P 8822 -r public server pod install.sh uninstall.sh VERSION "root@$POD:/tmp/podsleep/" && $SSH 'bash /tmp/podsleep/install.sh'
   echo "Open http://$POD:3000 (reload if it was already open)."
 fi

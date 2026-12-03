@@ -8,7 +8,8 @@ ROUTES="$SERVER/dist/setup/routes.js"
 rm -rf "$SERVER/public"; cp -a "$BACKUP/public" "$SERVER/public"
 # Take out only PodSleep's lines, so this works even after a Free Sleep update.
 sed -i '/\/\/ PodSleep$/d' "$ROUTES"
-rm -rf "$SERVER/dist/routes/boost" /home/dac/podsleep-version
+rm -rf "$SERVER/dist/routes/boost" "$SERVER/dist/routes/podsleep" /home/dac/podsleep /home/dac/podsleep-version
+rm -f /persistent/free-sleep-data/lowdb/podsleepNightAnalysis.json /persistent/free-sleep-data/lowdb/podsleepBackupAlarm.json /persistent/free-sleep-data/lowdb/podsleepNap.json
 chown -R dac:dac "$SERVER/public" "$ROUTES"
 systemctl restart free-sleep
 echo "PodSleep removed. Free Sleep's own screens are back."
