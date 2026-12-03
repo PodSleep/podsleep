@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useDeviceStatus } from '@api/deviceStatus';
 import { useApp } from './store';
 
 const P: Record<string, string> = {
@@ -31,6 +33,13 @@ const P: Record<string, string> = {
   pulse: 'M3 12h4l2-5 4 10 2-5h6',
   restart: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v6M12 7.5v.5',
+  nap: 'M4 10h7l-7 8h7M14 5h6l-6 7h6',
+};
+
+/** Briefly lights a − / + button in its colour when pressed. */
+export const flash = (el: HTMLElement) => {
+  el.classList.add('flash');
+  window.setTimeout(() => el.classList.remove('flash'), 160);
 };
 
 export const Icon = ({ name, size = 20, width = 2 }: { name: keyof typeof P | string; size?: number; width?: number }) => (
@@ -91,4 +100,65 @@ export const SideSwitch = () => {
   );
 };
 
-export const Loading = () => <div className="muted small" style={ { padding: 24, textAlign: 'center' } }>Connecting to the Pod…</div>;
+/**
+ * How the connection to the Pod stands. `answered` means the Pod replied with an error
+ * (it's there but not ready) rather than not replying at all.
+ */
+export const useConnection = () => {
+  const q = useDeviceStatus();
+  const answered = !!(q.error as { response?: unknown } | null)?.response;
+  if (q.data && q.isError) return { state: 'lost' as const, answered };
+  if (q.data) return { state: 'ok' as const, answered };
+  if (q.isError) return { state: 'unreachable' as const, answered };
+  return { state: 'connecting' as const, answered };
+};
+
+/** Shown while a page waits for the Pod; becomes a "Can't reach the Pod" screen if it doesn't answer. */
+export const Loading = () => {
+  const qc = useQueryClient();
+  const { state, answered } = useConnection();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(t);
+  }, []);
+  const retry = () => { qc.refetchQueries(); };
+  useEffect(() => {
+    if (state !== 'unreachable') return;
+    const t = setInterval(retry, 15_000);
+    return () => clearInterval(t);
+  }, [state]);
+
+  if (state === 'unreachable') {
+    return (
+      <section className="card" role="alert" style={ { marginTop: 24 } }>
+        <h2 style={ { margin: 0, fontSize: 19 } }>{ answered ? 'The Pod isn\'t ready' : 'Can\'t reach the Pod' }</h2>
+        <div className="muted" style={ { fontSize: 14, lineHeight: 1.5 } }>
+          { answered
+            ? 'It answered, but its controls aren\'t ready yet. This usually means it is still starting up.'
+            : 'PodSleep couldn\'t get an answer from your Pod.' }
+        </div>
+        <ul className="muted" style={ { margin: 0, paddingLeft: 18, fontSize: 14, lineHeight: 1.6 } }>
+          <li>Is your phone on the same Wi-Fi as the Pod?</li>
+          <li>Is the Pod plugged in and its light on?</li>
+          <li>After a restart, give it about 3 minutes.</li>
+        </ul>
+        <button type="button" className="btn fill big" onClick={ retry }>Try again</button>
+        <div className="muted small">Trying again every 15 seconds.</div>
+      </section>
+    );
+  }
+  return (
+    <div className="muted small" style={ { padding: 24, textAlign: 'center' } } role="status">
+      Connecting to the Pod…
+      { slow && <div style={ { marginTop: 8 } }>This is taking longer than usual. If the Pod has just restarted, it can take about 3 minutes.</div> }
+    </div>
+  );
+};
+
+/** A thin bar when the Pod stops answering after it had been working. */
+export const ConnectionBar = () => {
+  const { state } = useConnection();
+  if (state !== 'lost') return null;
+  return <div className="conn-bar" role="status">Can't reach the Pod right now. Showing the last known state; trying again…</div>;
+};

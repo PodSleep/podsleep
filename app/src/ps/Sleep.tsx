@@ -13,7 +13,7 @@ type Measure = 'hr' | 'hrv' | 'br' | 'mv';
 const MEASURES: Record<Measure, { label: string; unit: string; color: string }> = {
   hr: { label: 'Heart', unit: 'bpm', color: '#ee8a78' },
   hrv: { label: 'HRV', unit: 'ms', color: '#b69cff' },
-  br: { label: 'Breath', unit: '/min', color: '#47c5e7' },
+  br: { label: 'Breath', unit: '/min', color: '#7cbfd3' },
   mv: { label: 'Move', unit: '', color: '#6ee7b7' },
 };
 
@@ -102,7 +102,10 @@ const LiveNow = ({ side }: { side: 'left' | 'right' }) => {
 };
 
 const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: number; setMax: (n: number) => void }) => {
-  const [measure, setMeasure] = useState<Measure>('hr');
+  const [measure, setMeasureRaw] = useState<Measure>('hr');
+  // The reading you've tapped on the chart (an index into the smoothed curve), or null for the average.
+  const [picked, setPicked] = useState<number | null>(null);
+  const setMeasure = (k: Measure) => { setMeasureRaw(k); setPicked(null); };
   const [rangeEnd] = useState(() => Date.now());
   const records = useNights(side, rangeEnd - 45 * DAY, rangeEnd);
   const nights = records.slice().sort((a, b) => Date.parse(b.entered_bed_at) - Date.parse(a.entered_bed_at));
@@ -132,6 +135,17 @@ const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: n
   const line = curvePath(smooth.map((p) => [X(p.t), Math.min(108, Math.max(2, Y(p.v)))]));
   const avg = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
   const m = MEASURES[measure];
+  // Tap or drag on the chart to read the nearest point.
+  const pick = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!smooth.length) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * 314;
+    let best = 0;
+    smooth.forEach((p, k) => { if (Math.abs(X(p.t) - x) < Math.abs(X(smooth[best].t) - x)) best = k; });
+    setPicked(best);
+  };
+  const at = picked !== null && picked < smooth.length ? smooth[picked] : null;
+  const show = (v: number) => measure === 'mv' ? (v > 200 ? 'Restless' : 'Settled') : measure === 'br' ? v.toFixed(1) : `${Math.round(v)}`;
 
   return (
     <>
@@ -152,7 +166,7 @@ const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: n
           </div>
         ) }
         { !rec.estimated && <div role="img" aria-label={ `In bed from ${fmtClock(rec.entered_bed_at)} to ${fmtClock(rec.left_bed_at)}` }
-             style={ { position: 'relative', height: 12, borderRadius: 99, background: 'var(--cool)', overflow: 'hidden' } }>
+             style={ { position: 'relative', height: 12, borderRadius: 99, background: 'var(--accent)', overflow: 'hidden' } }>
           { gaps.map(([a, b], i) => (
             <div key={ i } style={ { position: 'absolute', left: `${((a - start) / span) * 100}%`, width: `${Math.max(.8, ((b - a) / span) * 100)}%`, top: 0, bottom: 0, background: 'var(--bg)' } }/>
           )) }
@@ -172,18 +186,30 @@ const NightView = ({ side, offset, setMax }: { side: 'left' | 'right'; offset: n
         { values.length ? (
           <>
             <div className="between" style={ { alignItems: 'baseline' } }>
-              <div>
-                <span className="num" style={ { fontSize: 30 } }>{ measure === 'mv' ? (avg > 200 ? 'Restless' : 'Settled') : measure === 'br' ? avg.toFixed(1) : Math.round(avg) }</span>
-                { measure !== 'mv' && <span className="small muted"> { m.unit } average</span> }
+              <div aria-live="polite">
+                <span className="num" style={ { fontSize: 30 } }>{ show(at ? at.v : avg) }</span>
+                { measure !== 'mv' && <span className="small muted"> { m.unit } { at ? `at ${fmtClock(new Date(at.t).toISOString())}` : 'average' }</span> }
+                { measure === 'mv' && at && <span className="small muted"> at { fmtClock(new Date(at.t).toISOString()) }</span> }
               </div>
-              { measure !== 'mv' && <span className="small muted">Range { Math.round(lo) }–{ Math.round(hi) }</span> }
+              { at
+                ? <button type="button" className="small muted" onClick={ () => setPicked(null) } style={ { border: 0, background: 'transparent', padding: 0 } }>Show average</button>
+                : measure !== 'mv' && <span className="small muted">Range { Math.round(lo) }–{ Math.round(hi) }</span> }
             </div>
-            <svg width="100%" viewBox="0 0 314 130" role="img" aria-label={ `${m.label} through the night` }>
+            <svg width="100%" viewBox="0 0 314 130" role="img" aria-label={ `${m.label} through the night. Tap or drag to see a reading.` }
+                 onPointerDown={ (e) => { e.currentTarget.setPointerCapture(e.pointerId); pick(e); } }
+                 onPointerMove={ (e) => { if (e.buttons || e.pointerType === 'touch') pick(e); } }
+                 style={ { touchAction: 'pan-y', cursor: 'crosshair' } }>
               <defs><linearGradient id="mf" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={ m.color } stopOpacity=".3"/><stop offset="100%" stopColor={ m.color } stopOpacity="0"/></linearGradient></defs>
               { gaps.map(([a, b], i) => <rect key={ i } x={ X(a) } y="0" width={ Math.max(3, X(b) - X(a)) } height="108" fill="#27262b"/>) }
               <line x1="0" y1="108" x2="314" y2="108" stroke="#2d2b32"/>
               { series.length > 1 && <path d={ `${line} L ${X(series[series.length - 1].t).toFixed(1)} 108 L ${X(series[0].t).toFixed(1)} 108 Z` } fill="url(#mf)"/> }
               <path d={ line } fill="none" stroke={ m.color } strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"/>
+              { at && (
+                <g pointerEvents="none">
+                  <line x1={ X(at.t) } x2={ X(at.t) } y1="0" y2="108" stroke="#cfcbd2" strokeOpacity=".5" strokeDasharray="3 3"/>
+                  <circle cx={ X(at.t) } cy={ Math.min(108, Math.max(2, Y(at.v))) } r="4.5" fill={ m.color } stroke="#fff" strokeWidth="1.5"/>
+                </g>
+              ) }
               <text x="0" y="126" fill="#85818b" fontSize="10">{ fmtClock(rec.entered_bed_at) }</text>
               <text x="314" y="126" fill="#85818b" fontSize="10" textAnchor="end">{ fmtClock(rec.left_bed_at) }</text>
             </svg>
@@ -214,7 +240,7 @@ const PeriodView = ({ side, days, offset }: { side: 'left' | 'right'; days: numb
   const rows = [
     ['Heart rate', now?.avgHeartRate, 'bpm', '#ee8a78', delta(now?.avgHeartRate, before?.avgHeartRate)],
     ['HRV', now?.avgHRV, 'ms', '#b69cff', delta(now?.avgHRV, before?.avgHRV)],
-    ['Breathing', now?.avgBreathingRate, '/min', '#47c5e7', delta(now?.avgBreathingRate, before?.avgBreathingRate)],
+    ['Breathing', now?.avgBreathingRate, '/min', '#7cbfd3', delta(now?.avgBreathingRate, before?.avgBreathingRate)],
   ] as const;
 
   return (
@@ -234,7 +260,7 @@ const PeriodView = ({ side, days, offset }: { side: 'left' | 'right'; days: numb
         { !estimated && <div role="img" aria-label={ `Time in bed each night, average ${fmtDuration(avg * 3600)}` }
              style={ { display: 'flex', alignItems: 'flex-end', gap: days <= 7 ? 8 : 3, height: 120, borderBottom: '1px solid #2d2b32' } }>
           { nights.map((_r, i) => (
-            <div key={ i } style={ { flex: 1, height: `${Math.min(100, hours[i] / 10 * 100)}%`, borderRadius: '6px 6px 2px 2px', background: hours[i] >= 7 ? 'var(--cool)' : '#33476e' } }/>
+            <div key={ i } style={ { flex: 1, height: `${Math.min(100, hours[i] / 10 * 100)}%`, borderRadius: '6px 6px 2px 2px', background: hours[i] >= 7 ? 'var(--accent)' : '#3a4260' } }/>
           )) }
         </div> }
         { days <= 7 && !estimated && (

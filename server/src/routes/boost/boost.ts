@@ -54,7 +54,9 @@ const schedule = () => {
   timer = null;
   if (!current) return;
   const wait = Math.max(0, current.until - Date.now());
-  timer = setTimeout(() => { void restore('timer'); }, wait);
+  // After a power cut the Pod's clock can read 2010 until it syncs; check again in a minute rather than
+  // letting an overlong timer fire at once.
+  timer = wait > 24 * 60 * 60 * 1000 ? setTimeout(schedule, 60_000) : setTimeout(() => { void restore('timer'); }, wait);
 };
 
 export const restore = async (reason: string) => {
@@ -98,14 +100,8 @@ router.get('/boost', (_req: Request, res: Response) => {
   res.json(current);
 });
 
-router.post('/boost', async (req: Request, res: Response) => {
-  const parsed = BoostRequestSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: 'Invalid request data', details: parsed.error.errors });
-    return;
-  }
-  const { kind, sides, minutes = DEFAULT_MINUTES } = parsed.data;
-
+/** Starts (or extends) a Cold Shot / Heat Boost on the given sides, remembering how each side was set before. */
+export const startBoost = async (kind: Boost['kind'], sides: Side[], minutes = DEFAULT_MINUTES) => {
   // Starting a new boost while one runs: keep the original "previous" so we
   // never restore to a boosted temperature.
   const franken = await connectFranken();
@@ -131,16 +127,34 @@ router.post('/boost', async (req: Request, res: Response) => {
   current = { kind, sides: allSides, until: Date.now() + minutes * 60_000, previous };
   save();
   schedule();
-  res.json(current);
+  return current;
+};
+
+/** The boost running now, or null. */
+export const currentBoost = () => current;
+
+router.post('/boost', async (req: Request, res: Response) => {
+  const parsed = BoostRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid request data', details: parsed.error.errors });
+    return;
+  }
+  const { kind, sides, minutes = DEFAULT_MINUTES } = parsed.data;
+  res.json(await startBoost(kind, sides, minutes));
 });
+
+/** Ends the boost now and leaves the bed as it is (you changed the temperature or power yourself). */
+export const cancelBoost = () => {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  current = null;
+  save();
+  logger.info('PodSleep boost: cancelled without restoring');
+};
 
 router.delete('/boost', async (req: Request, res: Response) => {
   if (req.query.restore === 'false') {
-    if (timer) clearTimeout(timer);
-    timer = null;
-    current = null;
-    save();
-    logger.info('PodSleep boost: cancelled without restoring');
+    cancelBoost();
   } else {
     await restore('stopped');
   }

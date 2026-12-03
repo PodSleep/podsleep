@@ -18,7 +18,7 @@ if ($Action -eq "uninstall") {
   ssh -p 8822 "root@$pod" "sed -i 's/\r$//' /tmp/podsleep/uninstall.sh && bash /tmp/podsleep/uninstall.sh"
 } else {
   Write-Host "Copying PodSleep (about 1 MB)..."
-  scp -q -P 8822 -r public server install.sh uninstall.sh VERSION "root@${pod}:/tmp/podsleep/"
+  scp -q -P 8822 -r public server pod install.sh uninstall.sh VERSION "root@${pod}:/tmp/podsleep/"
   # Scripts copied from Windows can carry Windows line endings; strip them before running.
   ssh -p 8822 "root@$pod" "sed -i 's/\r$//' /tmp/podsleep/*.sh /tmp/podsleep/VERSION && bash /tmp/podsleep/install.sh"
   Write-Host "Open http://${pod}:3000 (reload if it was already open)."

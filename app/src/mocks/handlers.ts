@@ -53,7 +53,60 @@ const endDemoBoost = (restore: boolean) => {
   demoBoost = null;
 };
 
+// PodSleep: demo versions of the Pod's nap, backup alarm and night check routes.
+type DemoNap = { until: number; wasOn: boolean } | null;
+const demoNaps: Record<Side, DemoNap> = { left: null, right: null };
+const demoNapTimers: Partial<Record<Side, ReturnType<typeof setTimeout>>> = {};
+const endDemoNap = (side: Side) => {
+  clearTimeout(demoNapTimers[side]);
+  const nap = demoNaps[side];
+  demoNaps[side] = null;
+  if (nap && !nap.wasOn) updateDeviceStatus({ [side]: { isOn: false } } as never);
+};
+const demoBackup: Record<Side, { minutesAfter: number }> = { left: { minutesAfter: 0 }, right: { minutesAfter: 10 } };
+const demoNightCheck = () => {
+  const ranAt = new Date();
+  ranAt.setHours(13, 5, 0, 0);
+  if (ranAt.getTime() > Date.now()) ranAt.setDate(ranAt.getDate() - 1);
+  return {
+    installed: true,
+    running: false,
+    lastRunDate: ranAt.toISOString().slice(0, 10),
+    results: {
+      left: { ranAt: ranAt.toISOString(), nights: [], error: null, skipped: 'Not turned on overnight' },
+      right: { ranAt: ranAt.toISOString(), nights: [{ hours: 8.4, outcome: 'saved' }], error: null },
+    },
+  };
+};
+
 export const handlers = [
+  http.get('/api/podsleep/nap', async () => HttpResponse.json(demoNaps)),
+  http.post('/api/podsleep/nap', async ({ request }) => {
+    const { side, minutes } = (await request.json()) as { side: Side; minutes: number };
+    const status = getDeviceStatus() as any;
+    const wasOn = demoNaps[side]?.wasOn ?? status[side].isOn;
+    if (!status[side].isOn) updateDeviceStatus({ [side]: { isOn: true } } as never);
+    demoNaps[side] = { until: Date.now() + minutes * 60_000, wasOn };
+    clearTimeout(demoNapTimers[side]);
+    demoNapTimers[side] = setTimeout(() => endDemoNap(side), minutes * 60_000);
+    return HttpResponse.json(demoNaps);
+  }),
+  http.delete('/api/podsleep/nap', async ({ request }) => {
+    const side = new URL(request.url).searchParams.get('side');
+    if (side === 'left' || side === 'right') endDemoNap(side);
+    return HttpResponse.json(demoNaps);
+  }),
+  http.get('/api/podsleep/backup-alarm', async () => HttpResponse.json(demoBackup)),
+  http.post('/api/podsleep/backup-alarm', async ({ request }) => {
+    const { side, minutesAfter } = (await request.json()) as { side: Side; minutesAfter: number };
+    demoBackup[side] = { minutesAfter };
+    return HttpResponse.json(demoBackup);
+  }),
+  http.get('/api/podsleep/night-analysis', async () => HttpResponse.json(demoNightCheck())),
+  http.post('/api/podsleep/night-analysis', async () => {
+    await delay(1500);
+    return HttpResponse.json(demoNightCheck());
+  }),
   http.get('/api/boost', async () => HttpResponse.json(demoBoost)),
   http.post('/api/boost', async ({ request }) => {
     const { kind, sides, minutes = 15 } = (await request.json()) as { kind: 'cold' | 'heat'; sides: ('left' | 'right')[]; minutes?: number };

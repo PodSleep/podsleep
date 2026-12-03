@@ -6,6 +6,8 @@ import bedMaskL from './assets/bed-mask-L.png';
 import bedMaskR from './assets/bed-mask-R.png';
 import headMaskL from './assets/head-mask-L.png';
 import headMaskR from './assets/head-mask-R.png';
+import { useApp } from './store';
+import { useScene } from './scenes';
 
 // The bed photo is 1696 × 1622; the masks and outlines are drawn in that space.
 const IMG_W = 1696;
@@ -29,6 +31,9 @@ const masked = (url: string) => ({
 export default function BedHero({ ds, unit, selected, colourF, onTap, children }: {
   ds: DeviceStatus; unit: Unit; selected: Side; colourF: Record<Side, number>; onTap: (s: Side) => void; children?: ReactNode;
 }) {
+  // The room comes from the chosen scene; the lit sides always use the evenly lit photo,
+  // so temperature colours look the same whatever the scene.
+  const { bed: room, floor } = useScene(useApp((st) => st.scene));
   const look = (s: Side): Look => (!ds[s].isOn ? 'off' : s === selected ? 'selected' : 'on');
 
   const filterDefs = (['left', 'right'] as Side[]).map((s) => {
@@ -69,10 +74,9 @@ export default function BedHero({ ds, unit, selected, colourF, onTap, children }
     );
   };
 
-  // Positions inside each tap area (which covers the bed from 38% down): the number sits in the
-  // middle of that side's duvet, the hint on the front of the bed base.
-  const NUM_X: Record<Side, string> = { left: '61%', right: '41%' };
-  const BASE_X: Record<Side, string> = { left: '54%', right: '46%' };
+  // Positions inside each tap area (which covers the bed from 38% down): the number and the hint
+  // sit one above the other in the middle of that side's duvet.
+  const X: Record<Side, string> = { left: '65%', right: '33%' };
   const label = (s: Side) => {
     const l = look(s);
     const st = ds[s];
@@ -85,11 +89,13 @@ export default function BedHero({ ds, unit, selected, colourF, onTap, children }
     return (
       <button key={ s } type="button" onClick={ () => onTap(s) } aria-label={ aria } aria-pressed={ l === 'selected' }
               style={ { position: 'absolute', top: '38%', bottom: 0, [s]: 0, width: '50%', border: 0, padding: 0, background: 'transparent', color: 'inherit' } }>
-        <span className="num" style={ { position: 'absolute', left: NUM_X[s], top: '46%', transform: 'translate(-50%, -50%)', fontSize: 'clamp(32px, 11vw, 44px)', fontWeight: 500, letterSpacing: -1.5, lineHeight: 1, whiteSpace: 'nowrap',
-          color: l === 'selected' ? '#fff' : l === 'on' ? '#a9a9ad' : '#77737c', textShadow: '0 2px 16px rgba(0,0,0,.5)', transition: 'color .3s' } }>
-          { fmtTemp(st.currentTemperatureF, unit) }
+        <span className="num" style={ { position: 'absolute', left: X[s], top: '40%', transform: 'translate(-50%, -50%)', fontSize: 'clamp(28px, 9.5vw, 38px)', fontWeight: 500, letterSpacing: -1.5, lineHeight: 1, whiteSpace: 'nowrap',
+          color: l === 'selected' ? '#ebe8ed' : l === 'on' ? '#a9a9ad' : '#77737c', textShadow: '0 2px 16px rgba(0,0,0,.5)', transition: 'color .3s' } }>
+          { /* The degree sign hangs outside, so the number itself stays centred. */ }
+          { fmtTemp(st.currentTemperatureF, unit).replace('°', '') }
+          { fmtTemp(st.currentTemperatureF, unit).endsWith('°') && <span style={ { position: 'absolute', left: '100%', top: 0 } }>°</span> }
         </span>
-        <span style={ { position: 'absolute', left: BASE_X[s], top: '91.5%', transform: 'translate(-50%, -50%)', fontSize: 10.5, lineHeight: 1.25, letterSpacing: .3, whiteSpace: 'nowrap',
+        <span style={ { position: 'absolute', left: X[s], top: '70%', transform: 'translate(-50%, -50%)', fontSize: 10.5, lineHeight: 1.25, letterSpacing: .3, whiteSpace: 'nowrap',
           ...(l === 'selected'
             ? { padding: '2px 9px', borderRadius: 99, border: `1px solid ${tempTint(cf, .8)}`, color: tempSoft(cf),
               background: 'rgba(12,11,14,.55)', boxShadow: `0 0 10px ${tempTint(cf, .35)}` }
@@ -101,18 +107,23 @@ export default function BedHero({ ds, unit, selected, colourF, onTap, children }
   };
 
   return (
-    <div style={ { position: 'relative', margin: '0 -20px', aspectRatio: '720 / 525', overflow: 'hidden' } }>
+    <div style={ { position: 'relative', margin: '0 -20px' } }>
+      { /* The scene's floor continues below the bed, behind the cards. */ }
+      <img src={ floor } alt="" aria-hidden="true" style={ { position: 'absolute', left: 0, top: '96.34%', width: '100%', height: 'auto', zIndex: -1, pointerEvents: 'none',
+        WebkitMaskImage: 'linear-gradient(#000 82%, transparent)', maskImage: 'linear-gradient(#000 82%, transparent)' } }/>
+      <div style={ { position: 'relative', aspectRatio: '720 / 525', overflow: 'hidden' } }>
       <svg width="0" height="0" style={ { position: 'absolute' } } aria-hidden="true"><defs>{ filterDefs }</defs></svg>
       <div aria-hidden="true" style={ { position: 'absolute', left: 0, top: '-27.4%', width: '100%', aspectRatio: `${IMG_W} / ${IMG_H}`,
         WebkitMaskImage: 'linear-gradient(#000 95.5%, transparent 98%)', maskImage: 'linear-gradient(#000 95.5%, transparent 98%)' } }>
-        <img src={ bed } alt="" style={ layer }/>
+        <img src={ room } alt="" style={ layer }/>
         { side('left') }{ side('right') }
       </div>
       <div aria-hidden="true" style={ { position: 'absolute', inset: 0, pointerEvents: 'none',
         background: 'linear-gradient(rgba(29,28,33,.5) 0%, rgba(29,28,33,0) 22%, rgba(24,23,27,0) 100%)' } }/>
-      <div style={ { position: 'absolute', left: 20, right: 20, top: 'max(16px, env(safe-area-inset-top))', zIndex: 2 } }>{ children }</div>
+      <div style={ { position: 'absolute', left: 20, right: 20, top: 'max(10px, env(safe-area-inset-top))', zIndex: 2 } }>{ children }</div>
       <div role="group" aria-label="Bed" style={ { position: 'absolute', inset: 0 } }>
         { label('left') }{ label('right') }
+      </div>
       </div>
     </div>
   );

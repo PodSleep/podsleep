@@ -7,7 +7,7 @@
 
 :root {
   --bg: #18171b;
-  --card: #222126;
+  --card: rgba(34,33,38,.5); /* see-through, so the room and floor show behind the cards */
   --card-2: #27262b;
   --raised: #2c2b31;
   --line: #34323a;
@@ -18,6 +18,10 @@
   --faint: #85818b;
   --cool: #47c5e7;
   --cool-soft: #9fe3f7;
+  /* Controls: a calm deep blue. */
+  --accent: #7c9de0;
+  --accent-line: #3b4b70;
+  --accent-bg: rgba(110,140,215,.12);
   --warm: #ee8a78;
   --warm-soft: #ffc4b8;
   --gold: #f5c451;
@@ -36,6 +40,8 @@ button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
 .app {
+  isolation: isolate; /* keeps the backdrop (z-index -1) inside the app */
+  position: relative;
   min-height: 100dvh;
   max-width: 480px;
   margin: 0 auto;
@@ -87,7 +93,7 @@ button:disabled { cursor: default; }
 /* switch */
 .switch { min-width: 64px; height: 38px; padding: 0 14px; border-radius: 999px; flex: none; font-size: 13.5px; font-weight: 600;
   border: 1.5px solid #43414a; background: rgba(255,255,255,.03); color: var(--muted); transition: background .2s, border-color .2s, color .2s; }
-.switch[aria-checked='true'] { border-color: #3a6f90; background: rgba(40,90,120,.18); color: #6fd0ef; box-shadow: 0 0 12px rgba(71,197,231,.15); }
+.switch[aria-checked='true'] { border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent); }
 
 /* toast */
 .toast { position: fixed; left: 50%; bottom: calc(100px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 20;
@@ -120,3 +126,21 @@ select.pick { min-height: 44px; padding: 0 10px; border-radius: 14px; border: 1p
 .demo-bar { padding: 7px 14px calc(7px); padding-top: max(7px, env(safe-area-inset-top)); text-align: center; font-size: 12px; color: var(--text-2);
   background: rgba(255,255,255,.05); border-bottom: 1px solid var(--line); }
 .demo-bar a { color: #8fd3ea; font-weight: 600; text-decoration: none; }
+
+/* Shown when the Pod stops answering after it had been working. */
+.conn-bar {
+  padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top));
+  text-align: center; font-size: 12.5px; color: #ffd9a8;
+  background: rgba(120,80,20,.35); border-bottom: 1px solid rgba(220,160,80,.35);
+}
+
+/* − / + buttons: neutral until pressed, then they flash their colour. */
+.step {
+  display: grid; place-items: center; padding: 0;
+  border: 1.5px solid var(--line-2); background: rgba(255,255,255,.03);
+  transition: border-color .5s, background .5s, box-shadow .5s;
+}
+.step.cool { color: #8fa9e6; }
+.step.warm { color: #e9a395; }
+.step.cool:active, .step.cool.flash { transition: none; border-color: #4f66a8; background: rgba(80,110,200,.16); box-shadow: 0 0 14px rgba(110,140,230,.2); }
+.step.warm:active, .step.warm.flash { transition: none; border-color: #b06a5f; background: rgba(170,80,65,.16); box-shadow: 0 0 14px rgba(238,138,120,.18); }

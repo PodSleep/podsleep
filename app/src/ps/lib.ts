@@ -34,8 +34,7 @@ export const tempNumber = (f: number, unit: Unit): string => {
     const l = fToLevel(f);
     return l > 0 ? `+${l}` : `${l}`;
   }
-  const c = roundHalf(fToC(f));
-  return c % 1 === 0 ? c.toFixed(0) : c.toFixed(1);
+  return roundHalf(fToC(f)).toFixed(1);
 };
 
 export const fmtTemp = (f: number, unit: Unit) => unit === 'L' ? tempNumber(f, unit) : `${tempNumber(f, unit)}°`;
@@ -138,6 +137,7 @@ export type Draft = {
   warmWake: boolean;
   alarmOn: boolean;
   extra?: { t: number; f: number }[]; // changes you add yourself (minutes, °F)
+  shifts?: number[]; // minutes each movable phase is moved from its suggested time
 };
 
 export const EXTRA_NAME = 'Your change';
@@ -151,21 +151,47 @@ export const suggested = (d: Pick<Draft, 'min' | 'max'>) => {
   return [mid, d.min, Math.round(d.min + (d.max - d.min) * 0.25), mid, d.max];
 };
 
+/** Phases whose time you can move: Deep sleep and Later in the night. The others follow bed time and the alarm. */
+export const MOVABLE = [1, 2];
+
+/** Earliest and latest a movable phase can sit, in minutes after bed time, kept in order between its neighbours. */
+const phaseRange = (i: number, offsets: number[]): [number, number] => {
+  const [lo, hi] = i === 1 ? [15, offsets[3] - 30] : [offsets[1] + 15, offsets[3] - 15];
+  return [lo, Math.max(lo, hi)];
+};
+
 export const buildNight = (d: Draft) => {
   const night = after(d.on, d.wake) || 1440;
   const auto = suggested(d);
   const temps = auto.map((v, i) => clamp(v + (d.deltas[i] || 0), d.min, d.max));
-  const times = [
-    d.precool ? d.on - 30 : d.on,
-    q15(d.on + Math.min(90, night * 0.2)),
-    q15(d.on + night * 0.55),
-    d.wake - 60,
-    d.wake - 30,
-  ].map((m) => ((m % 1440) + 1440) % 1440);
+  // Suggested times, in minutes after bed time.
+  const base = [
+    d.precool ? -30 : 0,
+    q15(Math.min(90, night * 0.2)),
+    q15(night * 0.55),
+    night - 60,
+    night - 30,
+  ];
+  // Movable phases keep their shift from the suggested time, so they move with bed time and wake time.
+  const offsets = base.slice();
+  const ranges: Record<number, [number, number]> = {};
+  for (const i of MOVABLE) {
+    ranges[i] = phaseRange(i, offsets);
+    offsets[i] = clamp(base[i] + (d.shifts?.[i] || 0), ...ranges[i]);
+  }
+  const times = offsets.map((m) => (((d.on + m) % 1440) + 1440) % 1440);
   const phases = PHASE_NAMES.map((name, i) => ({ i, name, t: times[i], f: temps[i] }))
     .filter((p) => p.i !== 4 || d.warmWake);
   const extras = (d.extra || []).map((x, k) => ({ i: 100 + k, name: EXTRA_NAME, t: ((x.t % 1440) + 1440) % 1440, f: clamp(x.f, d.min, d.max) }));
-  return { phases, extras, mid: Math.round((d.min + d.max) / 2), off: (d.wake + 30) % 1440, auto };
+  const moved = MOVABLE.some((i) => offsets[i] !== base[i]);
+  return { phases, extras, mid: Math.round((d.min + d.max) / 2), off: (d.wake + 30) % 1440, auto, base, offsets, ranges, moved };
+};
+
+/** The shifts list with phase `i` moved to `offset` minutes after bed time. */
+export const shiftTo = (d: Draft, i: number, offset: number): number[] => {
+  const shifts = (d.shifts || []).slice();
+  shifts[i] = offset - buildNight(d).base[i];
+  return shifts;
 };
 
 export const DEFAULT_DRAFT: Draft = {
@@ -220,6 +246,39 @@ export const savedPhases = (daily: DailySchedule) => {
     Object.entries(daily.temperatures || {}).map(([k, f]) => ({ t: toMin(k), f })),
   );
   return list.sort((a, b) => after(on, a.t) - after(on, b.t));
+};
+
+// ---------- the night in progress ----------
+/** When a night with no schedule is treated as over: 6 am. */
+const NIGHT_OVER = 6 * 60;
+const dayBefore = (day: DayOfWeek): DayOfWeek => DAYS[(DAYS.findIndex((d) => d.key === day) + 6) % 7].key;
+const nowMin = (d: Date) => d.getHours() * 60 + d.getMinutes();
+
+/**
+ * A night's schedule belongs to the day it starts. Until last night's bed-off time (6 am if last
+ * night had none), the night in progress is last night; after that it is today.
+ */
+export const nightKey = (schedules?: Partial<Record<DayOfWeek, DailySchedule>>, now = new Date()): DayOfWeek => {
+  const last = dayBefore(todayKey(now));
+  const daily = schedules?.[last];
+  const over = daily?.power.enabled && toMin(daily.power.off) <= toMin(daily.power.on) ? toMin(daily.power.off) : NIGHT_OVER;
+  return nowMin(now) < over ? last : todayKey(now);
+};
+
+/** The temperature a side's schedule wants right now, or undefined outside a scheduled night. */
+export const scheduledTempNow = (schedules?: Partial<Record<DayOfWeek, DailySchedule>>, now = new Date()): number | undefined => {
+  const today = todayKey(now);
+  for (const [day, back] of [[dayBefore(today), 1], [today, 0]] as [DayOfWeek, number][]) {
+    const daily = schedules?.[day];
+    if (!daily?.power.enabled) continue;
+    const on = toMin(daily.power.on);
+    const since = nowMin(now) + back * 1440 - on;
+    if (since < 0 || since >= (after(on, toMin(daily.power.off)) || 1440)) continue;
+    let f = daily.power.onTemperature;
+    for (const p of savedPhases(daily)) if (after(on, p.t) <= since) f = p.f;
+    return f;
+  }
+  return undefined;
 };
 
 // ---------- local memory (this phone only) ----------
