@@ -133,6 +133,14 @@ export const startBoost = async (kind: Boost['kind'], sides: Side[], minutes = D
 /** The boost running now, or null. */
 export const currentBoost = () => current;
 
+/** Changes the temperature a boosted side goes back to when the boost ends (e.g. its schedule was just saved). */
+export const setBoostRestoreTemperature = (side: Side, targetTemperatureF: number) => {
+  const previous = current?.previous[side];
+  if (!current || !previous) return;
+  previous.targetTemperatureF = targetTemperatureF;
+  save();
+};
+
 router.post('/boost', async (req: Request, res: Response) => {
   const parsed = BoostRequestSchema.safeParse(req.body);
   if (!parsed.success) {
