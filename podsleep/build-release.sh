@@ -17,7 +17,7 @@ rm -f "$STAGE/public/mockServiceWorker.js"   # demo-only
 node -e "
 const ts = require('$ROOT/server/node_modules/typescript');
 const fs = require('fs');
-for (const f of ['boost/boost', 'podsleep/index', 'podsleep/scheduleNow', 'podsleep/nightTiming', 'podsleep/scheduleSync', 'podsleep/commands', 'podsleep/nap', 'podsleep/backupAlarm', 'podsleep/nightAnalysis']) {
+for (const f of ['boost/boost', 'podsleep/index', 'podsleep/scheduleNow', 'podsleep/nightTiming', 'podsleep/nightCheckPlan', 'podsleep/scheduleSync', 'podsleep/commands', 'podsleep/nap', 'podsleep/backupAlarm', 'podsleep/nightAnalysis']) {
   const src = fs.readFileSync('$ROOT/server/src/routes/' + f + '.ts', 'utf8');
   const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
   fs.writeFileSync('$STAGE/server/dist/routes/' + f + '.js', out.outputText);
