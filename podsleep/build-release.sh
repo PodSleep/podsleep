@@ -13,11 +13,11 @@ rm -rf "$OUT"; mkdir -p "$STAGE/server/dist/routes/boost" "$STAGE/server/dist/ro
 (cd app && VITE_ENV=prod npx vite build --emptyOutDir --outDir "$STAGE/public")
 rm -f "$STAGE/public/mockServiceWorker.js"   # demo-only
 
-# 2. The server add-ons (boost, nap, backup alarm, night check, commands), compiled the way Free Sleep's own server is.
+# 2. The server add-ons (boost, nap, backup alarm, night check, commands, schedule save), compiled the way Free Sleep's own server is.
 node -e "
 const ts = require('$ROOT/server/node_modules/typescript');
 const fs = require('fs');
-for (const f of ['boost/boost', 'podsleep/index', 'podsleep/scheduleNow', 'podsleep/commands', 'podsleep/nap', 'podsleep/backupAlarm', 'podsleep/nightAnalysis']) {
+for (const f of ['boost/boost', 'podsleep/index', 'podsleep/scheduleNow', 'podsleep/nightTiming', 'podsleep/scheduleSync', 'podsleep/commands', 'podsleep/nap', 'podsleep/backupAlarm', 'podsleep/nightAnalysis']) {
   const src = fs.readFileSync('$ROOT/server/src/routes/' + f + '.ts', 'utf8');
   const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } });
   fs.writeFileSync('$STAGE/server/dist/routes/' + f + '.js', out.outputText);
