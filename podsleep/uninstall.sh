@@ -10,6 +10,7 @@ rm -rf "$SERVER/public"; cp -a "$BACKUP/public" "$SERVER/public"
 sed -i '/\/\/ PodSleep$/d' "$ROUTES"
 rm -rf "$SERVER/dist/routes/boost" "$SERVER/dist/routes/podsleep" /home/dac/podsleep /home/dac/podsleep-version
 rm -f /persistent/free-sleep-data/lowdb/podsleepNightAnalysis.json /persistent/free-sleep-data/lowdb/podsleepBackupAlarm.json /persistent/free-sleep-data/lowdb/podsleepNap.json
+rm -rf /persistent/free-sleep-data/podsleep   # night check state and history (from 1.1.3)
 chown -R dac:dac "$SERVER/public" "$ROUTES"
 systemctl restart free-sleep
 echo "PodSleep removed. Free Sleep's own screens are back."
